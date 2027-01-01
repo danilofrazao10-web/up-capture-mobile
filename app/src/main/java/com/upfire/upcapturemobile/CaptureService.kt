@@ -16,6 +16,7 @@ import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.nsd.NsdManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.DisplayMetrics
@@ -52,6 +53,11 @@ class CaptureService : Service() {
     // existir (por isso a referência aqui na classe, não uma variável
     // local que o coletor de lixo poderia derrubar).
     private var nsdManager: NsdManager? = null
+
+    // em muitos roteadores/celulares, o pacote de anúncio mDNS da NDI (multicast)
+    // só sai de verdade com essa trava ligada - sem ela a fonte às vezes fica
+    // "no ar" no app mas não aparece pra ninguém na rede
+    private var travaMulticast: WifiManager.MulticastLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -120,6 +126,12 @@ class CaptureService : Service() {
         thread(name = "up-capture-mobile-ndi") {
             try {
                 nsdManager = getSystemService(NSD_SERVICE) as NsdManager
+
+                val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+                val trava = wifi.createMulticastLock("up_capture_mobile_mdns")
+                trava.setReferenceCounted(false)
+                trava.acquire()
+                travaMulticast = trava
 
                 if (!NdiBridge.iniciar(nomeFonte)) {
                     parar()
@@ -249,6 +261,8 @@ class CaptureService : Service() {
         try { virtualDisplay?.release() } catch (e: Exception) {}
         try { mediaProjection?.stop() } catch (e: Exception) {}
         try { NdiBridge.parar() } catch (e: Exception) {}
+        try { travaMulticast?.release() } catch (e: Exception) {}
+        travaMulticast = null
         nsdManager = null
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
