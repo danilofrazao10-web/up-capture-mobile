@@ -87,21 +87,27 @@ class CaptureService : Service() {
     private var callbackRede: ConnectivityManager.NetworkCallback? = null
 
     private fun travarNaRedeWifi() {
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return
-        val pedido = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .build()
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                val ok = cm.bindProcessToNetwork(network)
-                Logger.log(this@CaptureService, "CaptureService", "rede Wi-Fi disponivel, bindProcessToNetwork=$ok")
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return
+            val pedido = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val ok = cm.bindProcessToNetwork(network)
+                    Logger.log(this@CaptureService, "CaptureService", "rede Wi-Fi disponivel, bindProcessToNetwork=$ok")
+                }
+                override fun onUnavailable() {
+                    Logger.log(this@CaptureService, "CaptureService", "nenhuma rede Wi-Fi disponivel pro bind (onUnavailable)")
+                }
             }
-            override fun onUnavailable() {
-                Logger.log(this@CaptureService, "CaptureService", "nenhuma rede Wi-Fi disponivel pro bind (onUnavailable)")
-            }
+            callbackRede = callback
+            cm.requestNetwork(pedido, callback)
+        } catch (erro: Exception) {
+            // isso aqui e so uma otimizacao (evitar roteamento por dados moveis);
+            // se nao der, segue em frente sem travar na rede Wi-Fi mesmo assim
+            Logger.logErro(this, "CaptureService", "nao deu pra travar na rede Wi-Fi, seguindo sem isso", erro)
         }
-        callbackRede = callback
-        cm.requestNetwork(pedido, callback)
     }
 
     private fun soltarRedeWifi() {
