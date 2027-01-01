@@ -1,0 +1,62 @@
+UP CAPTURE MOBILE - projeto Android (Kotlin + C++/NDI nativo)
+================================================================
+
+O que é
+-------
+Captura a tela do celular (inteira, ou um app específico deixado em
+primeiro plano) + o áudio (interno do aparelho, microfone, ou os dois) e
+publica tudo como uma fonte NDI de verdade direto do celular - aparece na
+lista de fontes do Resolume sozinho, na mesma rede Wi-Fi, sem precisar de
+nenhum programa rodando no PC e sem digitar IP.
+
+Como funciona por baixo dos panos
+----------------------------------
+- O app fala NDI nativamente usando a libndi.so oficial (SDK baixado em
+  ndi.video, "NDI 6 SDK (Android)") - já incluída em
+  app/src/main/jniLibs/{arm64-v8a, armeabi-v7a, x86, x86_64}/libndi.so.
+- Uma pontezinha C++ (app/src/main/cpp/ndi_jni.cpp) liga o Kotlin na NDI.
+- Vídeo: cada quadro da tela (RGBA) vai direto da câmera de captura pra
+  NDI, sem passar por JPEG nem por rede própria - melhor qualidade que a
+  versão anterior que usava Wi-Fi com um programa receptor no PC.
+- Áudio: PCM convertido pra float e mandado junto pelo mesmo canal NDI.
+- Seguindo a documentação oficial da NDI pra Android, o app cria um
+  NsdManager (API de descoberta de serviço do próprio Android) antes de
+  iniciar a NDI - é isso que faz o celular aparecer sozinho na rede.
+
+Como compilar (igual você já faz com o UP LAN Mobile)
+-------------------------------------------------------
+1. Abra esta pasta no Android Studio (File > Open).
+2. Na primeira vez, deixe ele baixar o Gradle/SDK/NDK/CMake (o Android
+   Studio costuma perguntar se quer instalar o NDK - aceite).
+3. Build > Build Bundle(s) / APK(s) > Build APK(s).
+4. O APK fica em app/build/outputs/apk/debug/app-debug.apk - copia pro
+   celular e instala (ative "fontes desconhecidas" se pedir).
+
+Usando no celular
+------------------
+1. Celular e PC (com o Resolume) na mesma rede Wi-Fi.
+2. Abra o UP Capture Mobile, dê um nome pra fonte (ou deixe o padrão) e
+   escolha o áudio e o modo de tela.
+3. Toque em "Iniciar transmissão". O Android vai perguntar se pode gravar
+   a tela - aceite. Fica uma notificação fixa avisando que está gravando
+   (regra do próprio Android, não dá pra tirar).
+4. No Resolume, a fonte aparece na lista de entradas NDI com o nome que
+   você deu.
+
+Limitações sinceras desta v1
+-----------------------------
+- "Só um app/página": o Android não tem um jeito de filtrar por app na
+  gravação de tela - o app precisa ficar em primeiro plano/tela cheia
+  durante a captura.
+- Áudio interno (USAGE_MEDIA/GAME) não captura apps que bloqueiam
+  explicitamente a captura (ex: Netflix, alguns apps de banco) - isso é
+  bloqueio do próprio app, não tem contorno.
+- Não testei em evento real, nem com vários aparelhos ao mesmo tempo.
+- Eu não consegui compilar nem testar este app aqui (preciso do Android
+  Studio/SDK/NDK e de um aparelho de verdade, que não tenho neste
+  ambiente) - revisei o código com cuidado, inclusive o lado nativo
+  C++/JNI, mas a estreia de verdade é no seu celular. Qualquer erro de
+  build ou de execução, me manda o print que eu corrijo.
+- Se o celular não aparecer como fonte no Resolume: confirma que os dois
+  estão na mesma rede Wi-Fi (não em redes "convidado" separadas, que
+  costumam bloquear esse tipo de descoberta entre aparelhos).

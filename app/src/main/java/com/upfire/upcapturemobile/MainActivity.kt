@@ -1,0 +1,177 @@
+package com.upfire.upcapturemobile
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.widget.Button
+import android.widget.EditText
+import android.widget.RadioGroup
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+
+enum class FonteAudio { INTERNO, MICROFONE, AMBOS }
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var editNomeFonte: EditText
+    private lateinit var grupoAudio: RadioGroup
+    private lateinit var grupoTela: RadioGroup
+    private lateinit var textAvisoApp: TextView
+    private lateinit var botaoIniciar: Button
+    private lateinit var textStatus: TextView
+
+    private lateinit var prefs: android.content.SharedPreferences
+    private var transmitindo = false
+
+    private val pedirProjecao = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { resultado ->
+        if (resultado.resultCode == Activity.RESULT_OK && resultado.data != null) {
+            iniciarServico(resultado.resultCode, resultado.data!!)
+        } else {
+            textStatus.text = "Permissão de captura de tela negada"
+        }
+    }
+
+    private val pedirPermissoes = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { resultados ->
+        if (resultados.values.all { it }) {
+            solicitarProjecao()
+        } else {
+            textStatus.text = "Preciso da permissão de áudio pra continuar"
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        prefs = getSharedPreferences("up_capture_mobile", Context.MODE_PRIVATE)
+
+        editNomeFonte = findViewById(R.id.editNomeFonte)
+        grupoAudio = findViewById(R.id.grupoAudio)
+        grupoTela = findViewById(R.id.grupoTela)
+        textAvisoApp = findViewById(R.id.textAvisoApp)
+        botaoIniciar = findViewById(R.id.botaoIniciar)
+        textStatus = findViewById(R.id.textStatus)
+
+        val nomePadrao = "UP Capture Mobile - ${Build.MODEL}"
+        editNomeFonte.setText(prefs.getString("nomeFonte", nomePadrao))
+        when (prefs.getString("audio", "interno")) {
+            "mic" -> grupoAudio.check(R.id.radioAudioMic)
+            "ambos" -> grupoAudio.check(R.id.radioAudioAmbos)
+            else -> grupoAudio.check(R.id.radioAudioInterno)
+        }
+        if (prefs.getString("tela", "inteira") == "app") {
+            grupoTela.check(R.id.radioTelaApp)
+            textAvisoApp.visibility = android.view.View.VISIBLE
+        }
+
+        grupoTela.setOnCheckedChangeListener { _, checkedId ->
+            textAvisoApp.visibility =
+                if (checkedId == R.id.radioTelaApp) android.view.View.VISIBLE
+                else android.view.View.GONE
+        }
+
+        botaoIniciar.setOnClickListener {
+            if (transmitindo) {
+                pararServico()
+            } else {
+                salvarConfig()
+                iniciarFluxo()
+            }
+        }
+    }
+
+    private fun salvarConfig() {
+        prefs.edit()
+            .putString("nomeFonte", editNomeFonte.text.toString().trim())
+            .putString("audio", when (grupoAudio.checkedRadioButtonId) {
+                R.id.radioAudioMic -> "mic"
+                R.id.radioAudioAmbos -> "ambos"
+                else -> "interno"
+            })
+            .putString("tela", if (grupoTela.checkedRadioButtonId == R.id.radioTelaApp) "app" else "inteira")
+            .apply()
+    }
+
+    private fun iniciarFluxo() {
+        val nomeFonte = editNomeFonte.text.toString().trim()
+        if (nomeFonte.isEmpty()) {
+            textStatus.text = "Dê um nome pra fonte NDI"
+            return
+        }
+
+        val fonteAudio = when (grupoAudio.checkedRadioButtonId) {
+            R.id.radioAudioMic -> FonteAudio.MICROFONE
+            R.id.radioAudioAmbos -> FonteAudio.AMBOS
+            else -> FonteAudio.INTERNO
+        }
+
+        val permissoesNecessarias = mutableListOf<String>()
+        if (fonteAudio == FonteAudio.MICROFONE || fonteAudio == FonteAudio.AMBOS) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissoesNecessarias.add(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissoesNecessarias.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        if (permissoesNecessarias.isNotEmpty()) {
+            pedirPermissoes.launch(permissoesNecessarias.toTypedArray())
+        } else {
+            solicitarProjecao()
+        }
+    }
+
+    private fun solicitarProjecao() {
+        val gerenciador = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        pedirProjecao.launch(gerenciador.createScreenCaptureIntent())
+    }
+
+    private fun iniciarServico(resultCode: Int, data: Intent) {
+        val nomeFonte = editNomeFonte.text.toString().trim()
+        val fonteAudio = when (grupoAudio.checkedRadioButtonId) {
+            R.id.radioAudioMic -> FonteAudio.MICROFONE
+            R.id.radioAudioAmbos -> FonteAudio.AMBOS
+            else -> FonteAudio.INTERNO
+        }
+
+        val intent = Intent(this, CaptureService::class.java).apply {
+            action = CaptureService.ACAO_INICIAR
+            putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
+            putExtra(CaptureService.EXTRA_RESULT_DATA, data)
+            putExtra(CaptureService.EXTRA_NOME_FONTE, nomeFonte)
+            putExtra(CaptureService.EXTRA_FONTE_AUDIO, fonteAudio.name)
+        }
+        ActivityCompat.startForegroundService(this, intent)
+
+        transmitindo = true
+        botaoIniciar.text = "Parar transmissão"
+        textStatus.text = "No ar como \"$nomeFonte\" (fonte NDI)"
+    }
+
+    private fun pararServico() {
+        startService(Intent(this, CaptureService::class.java).apply {
+            action = CaptureService.ACAO_PARAR
+        })
+        transmitindo = false
+        botaoIniciar.text = "Iniciar transmissão"
+        textStatus.text = "Parado"
+    }
+}

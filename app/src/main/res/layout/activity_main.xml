@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#18181A">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_marginBottom="8dp"
+            android:contentDescription="UP Capture"
+            android:src="@drawable/logo_up" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="UP Capture Mobile"
+            android:textColor="#00DCFB"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="20dp"
+            android:text="UP Fire Produções"
+            android:textColor="#AAAAAA"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Nome da fonte NDI"
+            android:textColor="#FFFFFF" />
+        <EditText
+            android:id="@+id/editNomeFonte"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="ex: UP Capture Mobile - Danilo"
+            android:inputType="text"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#777777" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Assim que iniciar, o celular já aparece com esse nome na lista de fontes NDI do Resolume - basta estar na mesma rede Wi-Fi, sem precisar digitar IP."
+            android:textColor="#888888"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Áudio a enviar"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+        <RadioGroup
+            android:id="@+id/grupoAudio"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <RadioButton
+                android:id="@+id/radioAudioInterno"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="Áudio interno do celular (vídeo, música, app)"
+                android:textColor="#FFFFFF" />
+            <RadioButton
+                android:id="@+id/radioAudioMic"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Microfone"
+                android:textColor="#FFFFFF" />
+            <RadioButton
+                android:id="@+id/radioAudioAmbos"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Os dois (interno + microfone)"
+                android:textColor="#FFFFFF" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Tela a capturar"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+        <RadioGroup
+            android:id="@+id/grupoTela"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <RadioButton
+                android:id="@+id/radioTelaInteira"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="Tela inteira do celular"
+                android:textColor="#FFFFFF" />
+            <RadioButton
+                android:id="@+id/radioTelaApp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Só um app/página (abra-o em tela cheia antes de iniciar)"
+                android:textColor="#FFFFFF" />
+        </RadioGroup>
+        <TextView
+            android:id="@+id/textAvisoApp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="O Android não deixa filtrar por app: nesse modo, deixe o app que você quer mandar aberto e em primeiro plano antes de apertar Iniciar."
+            android:textColor="#888888"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/botaoIniciar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:backgroundTint="#00DCFB"
+            android:text="Iniciar transmissão" />
+
+        <TextView
+            android:id="@+id/textStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Parado"
+            android:textColor="#888888" />
+
+    </LinearLayout>
+</ScrollView>

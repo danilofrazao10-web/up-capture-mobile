@@ -1,0 +1,260 @@
+package com.upfire.upcapturemobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.ImageReader
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.nsd.NsdManager
+import android.os.Build
+import android.os.IBinder
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+class CaptureService : Service() {
+
+    companion object {
+        const val ACAO_INICIAR = "iniciar"
+        const val ACAO_PARAR = "parar"
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_RESULT_DATA = "resultData"
+        const val EXTRA_NOME_FONTE = "nomeFonte"
+        const val EXTRA_FONTE_AUDIO = "fonteAudio"
+        private const val CANAL_NOTIFICACAO = "up_capture_mobile_canal"
+        private const val ID_NOTIFICACAO = 1
+        private const val AMOSTRAS_POR_PACOTE = 960 // 20ms a 48kHz mono
+    }
+
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: android.hardware.display.VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private val rodando = AtomicBoolean(false)
+
+    private var gravadorMic: AudioRecord? = null
+    private var gravadorInterno: AudioRecord? = null
+
+    // a NDI usa o NsdManager do Android pra se anunciar na rede (mDNS) -
+    // segundo a documentação oficial, ele precisa existir ANTES de criar
+    // qualquer emissor NDI, e precisa continuar vivo enquanto o emissor
+    // existir (por isso a referência aqui na classe, não uma variável
+    // local que o coletor de lixo poderia derrubar).
+    private var nsdManager: NsdManager? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACAO_PARAR -> {
+                parar()
+                stopSelf()
+            }
+            ACAO_INICIAR -> {
+                criarCanalNotificacao()
+                val notificacao = construirNotificacao("Enviando tela e áudio por NDI")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        ID_NOTIFICACAO,
+                        notificacao,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    )
+                } else {
+                    startForeground(ID_NOTIFICACAO, notificacao)
+                }
+
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                val resultData: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA)
+                val nomeFonte = intent.getStringExtra(EXTRA_NOME_FONTE) ?: "UP Capture Mobile"
+                val fonteAudio = FonteAudio.valueOf(
+                    intent.getStringExtra(EXTRA_FONTE_AUDIO) ?: FonteAudio.INTERNO.name
+                )
+
+                if (resultData != null) {
+                    iniciar(resultCode, resultData, nomeFonte, fonteAudio)
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun criarCanalNotificacao() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val gerenciador = getSystemService(NotificationManager::class.java)
+            val canal = NotificationChannel(
+                CANAL_NOTIFICACAO, "UP Capture Mobile",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            gerenciador.createNotificationChannel(canal)
+        }
+    }
+
+    private fun construirNotificacao(texto: String): Notification {
+        return NotificationCompat.Builder(this, CANAL_NOTIFICACAO)
+            .setContentTitle("UP Capture Mobile")
+            .setContentText(texto)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun iniciar(
+        resultCode: Int,
+        resultData: Intent,
+        nomeFonte: String,
+        fonteAudio: FonteAudio
+    ) {
+        rodando.set(true)
+
+        thread(name = "up-capture-mobile-ndi") {
+            try {
+                nsdManager = getSystemService(NSD_SERVICE) as NsdManager
+
+                if (!NdiBridge.iniciar(nomeFonte)) {
+                    parar()
+                    return@thread
+                }
+
+                val gerenciadorProjecao =
+                    getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                val projecao = gerenciadorProjecao.getMediaProjection(resultCode, resultData)
+                mediaProjection = projecao
+
+                iniciarCapturaTela(projecao)
+                iniciarCapturaAudio(projecao, fonteAudio)
+            } catch (e: Exception) {
+                parar()
+            }
+        }
+    }
+
+    private fun iniciarCapturaTela(projecao: MediaProjection) {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(metrics)
+        val largura = metrics.widthPixels
+        val altura = metrics.heightPixels
+        val densidade = metrics.densityDpi
+
+        // 2 buffers é suficiente: a NDI copia o quadro internamente antes
+        // de devolver o controle (clock_video = false, então send_video_v2
+        // não bloqueia esperando um receptor consumir)
+        val leitor = ImageReader.newInstance(largura, altura, PixelFormat.RGBA_8888, 2)
+        imageReader = leitor
+
+        virtualDisplay = projecao.createVirtualDisplay(
+            "UPCaptureMobile",
+            largura, altura, densidade,
+            android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            leitor.surface, null, null
+        )
+
+        leitor.setOnImageAvailableListener({ reader ->
+            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+            try {
+                val plano = image.planes[0]
+                NdiBridge.mandarQuadro(
+                    plano.buffer, image.width, image.height, plano.rowStride
+                )
+            } catch (e: Exception) {
+                // quadro perdido não derruba a transmissão
+            } finally {
+                image.close()
+            }
+        }, null)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun iniciarCapturaAudio(projecao: MediaProjection, fonteAudio: FonteAudio) {
+        val taxaAmostragem = 48000
+        val formato = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(taxaAmostragem)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .build()
+        val tamanhoMinimo = AudioRecord.getMinBufferSize(
+            taxaAmostragem, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+
+        if ((fonteAudio == FonteAudio.INTERNO || fonteAudio == FonteAudio.AMBOS) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        ) {
+            val config = AudioPlaybackCaptureConfiguration.Builder(projecao)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            gravadorInterno = AudioRecord.Builder()
+                .setAudioFormat(formato)
+                .setBufferSizeInBytes(tamanhoMinimo * 2)
+                .setAudioPlaybackCaptureConfig(config)
+                .build()
+        }
+
+        if (fonteAudio == FonteAudio.MICROFONE || fonteAudio == FonteAudio.AMBOS) {
+            gravadorMic = AudioRecord(
+                MediaRecorder.AudioSource.MIC, taxaAmostragem,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, tamanhoMinimo * 2
+            )
+        }
+
+        gravadorInterno?.startRecording()
+        gravadorMic?.startRecording()
+
+        thread(name = "up-capture-mobile-audio") {
+            val bufInterno = ShortArray(AMOSTRAS_POR_PACOTE)
+            val bufMic = ShortArray(AMOSTRAS_POR_PACOTE)
+            val saida = FloatArray(AMOSTRAS_POR_PACOTE)
+
+            while (rodando.get()) {
+                var lidosInterno = 0
+                var lidosMic = 0
+                gravadorInterno?.let { lidosInterno = it.read(bufInterno, 0, AMOSTRAS_POR_PACOTE) }
+                gravadorMic?.let { lidosMic = it.read(bufMic, 0, AMOSTRAS_POR_PACOTE) }
+
+                val total = maxOf(lidosInterno, lidosMic)
+                if (total <= 0) continue
+
+                for (i in 0 until total) {
+                    val a = if (i < lidosInterno) bufInterno[i].toInt() else 0
+                    val b = if (i < lidosMic) bufMic[i].toInt() else 0
+                    val soma = (a + b).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    saida[i] = soma / 32768.0f
+                }
+
+                NdiBridge.mandarAudio(saida, taxaAmostragem, total)
+            }
+        }
+    }
+
+    private fun parar() {
+        rodando.set(false)
+        try { gravadorInterno?.stop() } catch (e: Exception) {}
+        try { gravadorInterno?.release() } catch (e: Exception) {}
+        try { gravadorMic?.stop() } catch (e: Exception) {}
+        try { gravadorMic?.release() } catch (e: Exception) {}
+        try { imageReader?.close() } catch (e: Exception) {}
+        try { virtualDisplay?.release() } catch (e: Exception) {}
+        try { mediaProjection?.stop() } catch (e: Exception) {}
+        try { NdiBridge.parar() } catch (e: Exception) {}
+        nsdManager = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() {
+        parar()
+        super.onDestroy()
+    }
+}
