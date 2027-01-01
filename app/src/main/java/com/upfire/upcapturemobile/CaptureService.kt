@@ -50,6 +50,7 @@ class CaptureService : Service() {
     }
 
     private fun avisarStatus(ok: Boolean, mensagem: String) {
+        Logger.log(this, "CaptureService", "status: ok=$ok mensagem=$mensagem")
         val intent = Intent(ACAO_STATUS).apply {
             setPackage(packageName)
             putExtra(EXTRA_STATUS_OK, ok)
@@ -92,7 +93,11 @@ class CaptureService : Service() {
             .build()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                cm.bindProcessToNetwork(network)
+                val ok = cm.bindProcessToNetwork(network)
+                Logger.log(this@CaptureService, "CaptureService", "rede Wi-Fi disponivel, bindProcessToNetwork=$ok")
+            }
+            override fun onUnavailable() {
+                Logger.log(this@CaptureService, "CaptureService", "nenhuma rede Wi-Fi disponivel pro bind (onUnavailable)")
             }
         }
         callbackRede = callback
@@ -171,9 +176,13 @@ class CaptureService : Service() {
         rodando.set(true)
 
         thread(name = "up-capture-mobile-ndi") {
+            Logger.limpar(this)
+            Logger.log(this, "CaptureService", "=== iniciando, nomeFonte=$nomeFonte fonteAudio=$fonteAudio ===")
             try {
+                Logger.log(this, "CaptureService", "criando NsdManager")
                 nsdManager = getSystemService(NSD_SERVICE) as NsdManager
 
+                Logger.log(this, "CaptureService", "travando processo na rede Wi-Fi")
                 travarNaRedeWifi()
 
                 val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
@@ -181,8 +190,12 @@ class CaptureService : Service() {
                 trava.setReferenceCounted(false)
                 trava.acquire()
                 travaMulticast = trava
+                Logger.log(this, "CaptureService", "trava de multicast adquirida")
 
-                if (!NdiBridge.iniciar(nomeFonte)) {
+                Logger.log(this, "CaptureService", "chamando NdiBridge.iniciar")
+                val ndiOk = NdiBridge.iniciar(nomeFonte)
+                Logger.log(this, "CaptureService", "NdiBridge.iniciar retornou $ndiOk")
+                if (!ndiOk) {
                     avisarStatus(false, "A biblioteca NDI não conseguiu criar a fonte (NDIlib_initialize/send_create retornou falha)")
                     parar()
                     return@thread
@@ -192,12 +205,16 @@ class CaptureService : Service() {
                     getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val projecao = gerenciadorProjecao.getMediaProjection(resultCode, resultData)
                 mediaProjection = projecao
+                Logger.log(this, "CaptureService", "MediaProjection obtida")
 
                 iniciarCapturaTela(projecao)
+                Logger.log(this, "CaptureService", "captura de tela iniciada")
                 iniciarCapturaAudio(projecao, fonteAudio)
+                Logger.log(this, "CaptureService", "captura de audio iniciada (ou pulada, se fonteAudio=NENHUM)")
 
                 avisarStatus(true, "No ar como \"$nomeFonte\" (fonte NDI)")
             } catch (erro: Throwable) {
+                Logger.logErro(this, "CaptureService", "falhou ao iniciar", erro)
                 avisarStatus(false, "Erro ao iniciar: ${erro.javaClass.simpleName}: ${erro.message}")
                 parar()
             }
