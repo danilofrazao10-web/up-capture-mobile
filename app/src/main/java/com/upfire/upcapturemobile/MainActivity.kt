@@ -7,9 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.widget.Toast
-import androidx.core.content.FileProvider
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -114,8 +111,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.botaoLog).setOnClickListener { compartilharLog() }
-
         val filtro = IntentFilter(CaptureService.ACAO_STATUS)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(receptorStatus, filtro, Context.RECEIVER_NOT_EXPORTED)
@@ -206,21 +201,6 @@ class MainActivity : AppCompatActivity() {
         transmitindo = true
         botaoIniciar.text = "Parar transmissão"
         textStatus.text = "Iniciando \"$nomeFonte\"…"
-    }
-
-    private fun compartilharLog() {
-        val arquivo = Logger.arquivo(this)
-        if (!arquivo.exists() || arquivo.length() == 0L) {
-            Toast.makeText(this, "Ainda não tem log - inicia a transmissão uma vez primeiro", Toast.LENGTH_LONG).show()
-            return
-        }
-        val uri: Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", arquivo)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(Intent.createChooser(intent, "Compartilhar log do UP Capture Mobile"))
     }
 
     private fun pararServico() {
