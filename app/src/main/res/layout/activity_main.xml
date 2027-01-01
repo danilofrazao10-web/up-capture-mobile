@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#18181A">
@@ -117,6 +118,12 @@
                 android:layout_height="wrap_content"
                 android:text="Só um app/página (abra-o em tela cheia antes de iniciar)"
                 android:textColor="#FFFFFF" />
+            <RadioButton
+                android:id="@+id/radioTelaCamera"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Câmera do celular"
+                android:textColor="#FFFFFF" />
         </RadioGroup>
         <TextView
             android:id="@+id/textAvisoApp"
@@ -127,6 +134,164 @@
             android:textColor="#888888"
             android:textSize="12sp"
             android:visibility="gone" />
+
+        <!-- Painel da câmera: só aparece quando "Câmera do celular" está selecionado -->
+        <LinearLayout
+            android:id="@+id/painelCamera"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="220dp"
+                android:background="#000000">
+
+                <androidx.camera.view.PreviewView
+                    android:id="@+id/previewCamera"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <com.upfire.upcapturemobile.GradeOverlayView
+                    android:id="@+id/gradeCamera"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/botaoTrocarLente"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:backgroundTint="#333336"
+                    android:text="Trocar p/ frontal"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/botaoLanterna"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#333336"
+                    android:text="Lanterna"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/botaoMudoCamera"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#333336"
+                    android:text="Mudo"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/checkGrade"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Grade de enquadramento"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Zoom"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+            <SeekBar
+                android:id="@+id/seekZoom"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="100" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Exposição"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+            <SeekBar
+                android:id="@+id/seekExposicao"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="100" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Resolução"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+            <RadioGroup
+                android:id="@+id/grupoResolucao"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <RadioButton
+                    android:id="@+id/radioRes720"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="720p"
+                    android:textColor="#FFFFFF" />
+                <RadioButton
+                    android:id="@+id/radioRes1080"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:checked="true"
+                    android:text="1080p"
+                    android:textColor="#FFFFFF" />
+            </RadioGroup>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Quadros por segundo"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+            <RadioGroup
+                android:id="@+id/grupoFps"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <RadioButton
+                    android:id="@+id/radioFps30"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:checked="true"
+                    android:text="30 fps"
+                    android:textColor="#FFFFFF" />
+                <RadioButton
+                    android:id="@+id/radioFps60"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="60 fps"
+                    android:textColor="#FFFFFF" />
+            </RadioGroup>
+        </LinearLayout>
 
         <Button
             android:id="@+id/botaoIniciar"
@@ -143,6 +308,15 @@
             android:layout_marginTop="16dp"
             android:text="Parado"
             android:textColor="#888888" />
+
+        <Button
+            android:id="@+id/botaoAbrirMonitor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:backgroundTint="#333336"
+            android:text="NDI Monitor (ver outras fontes na rede)"
+            android:textColor="#FFFFFF" />
 
     </LinearLayout>
 </ScrollView>
