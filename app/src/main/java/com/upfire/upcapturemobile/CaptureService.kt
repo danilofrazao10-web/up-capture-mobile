@@ -22,7 +22,9 @@ import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -212,6 +214,16 @@ class CaptureService : Service() {
                 val projecao = gerenciadorProjecao.getMediaProjection(resultCode, resultData)
                 mediaProjection = projecao
                 Logger.log(this, "CaptureService", "MediaProjection obtida")
+
+                // obrigatorio a partir do Android 14: tem que registrar um callback
+                // antes de comecar a capturar, senao createVirtualDisplay da erro
+                projecao.registerCallback(object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        Logger.log(this@CaptureService, "CaptureService", "MediaProjection parada (onStop) -> parando servico")
+                        parar()
+                    }
+                }, Handler(Looper.getMainLooper()))
+                Logger.log(this, "CaptureService", "callback da MediaProjection registrado")
 
                 iniciarCapturaTela(projecao)
                 Logger.log(this, "CaptureService", "captura de tela iniciada")
