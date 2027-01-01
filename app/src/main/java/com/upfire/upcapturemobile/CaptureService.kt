@@ -273,7 +273,7 @@ class CaptureService : Service() {
             } finally {
                 image.close()
             }
-        }, null)
+        }, Handler(Looper.getMainLooper()))
     }
 
     @Suppress("DEPRECATION")
