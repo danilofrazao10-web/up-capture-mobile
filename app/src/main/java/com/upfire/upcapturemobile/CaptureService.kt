@@ -15,6 +15,10 @@ import android.media.ImageReader
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -73,6 +77,34 @@ class CaptureService : Service() {
     // só sai de verdade com essa trava ligada - sem ela a fonte às vezes fica
     // "no ar" no app mas não aparece pra ninguém na rede
     private var travaMulticast: WifiManager.MulticastLock? = null
+
+    // se o celular tiver Wi-Fi E dados móveis/5G ligados ao mesmo tempo, o Android
+    // pode mandar o tráfego da NDI pela rede móvel em vez do Wi-Fi (já que o Wi-Fi
+    // de evento costuma não ter internet, o Android marca ele como "ruim" e prefere
+    // o 5G) - aí ninguém na rede local enxerga a fonte. Isso aqui força tudo do app
+    // a sair pelo Wi-Fi mesmo.
+    private var callbackRede: ConnectivityManager.NetworkCallback? = null
+
+    private fun travarNaRedeWifi() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val pedido = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                cm.bindProcessToNetwork(network)
+            }
+        }
+        callbackRede = callback
+        cm.requestNetwork(pedido, callback)
+    }
+
+    private fun soltarRedeWifi() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        callbackRede?.let { try { cm?.unregisterNetworkCallback(it) } catch (e: Exception) {} }
+        callbackRede = null
+        try { cm?.bindProcessToNetwork(null) } catch (e: Exception) {}
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -142,6 +174,8 @@ class CaptureService : Service() {
             try {
                 nsdManager = getSystemService(NSD_SERVICE) as NsdManager
 
+                travarNaRedeWifi()
+
                 val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
                 val trava = wifi.createMulticastLock("up_capture_mobile_mdns")
                 trava.setReferenceCounted(false)
@@ -209,6 +243,8 @@ class CaptureService : Service() {
 
     @Suppress("DEPRECATION")
     private fun iniciarCapturaAudio(projecao: MediaProjection, fonteAudio: FonteAudio) {
+        if (fonteAudio == FonteAudio.NENHUM) return
+
         val taxaAmostragem = 48000
         val formato = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -282,6 +318,7 @@ class CaptureService : Service() {
         try { NdiBridge.parar() } catch (e: Exception) {}
         try { travaMulticast?.release() } catch (e: Exception) {}
         travaMulticast = null
+        soltarRedeWifi()
         nsdManager = null
         stopForeground(STOP_FOREGROUND_REMOVE)
     }

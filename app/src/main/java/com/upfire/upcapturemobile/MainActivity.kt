@@ -18,7 +18,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
-enum class FonteAudio { INTERNO, MICROFONE, AMBOS }
+enum class FonteAudio { INTERNO, MICROFONE, AMBOS, NENHUM }
 
 class MainActivity : AppCompatActivity() {
 
@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         when (prefs.getString("audio", "interno")) {
             "mic" -> grupoAudio.check(R.id.radioAudioMic)
             "ambos" -> grupoAudio.check(R.id.radioAudioAmbos)
+            "nenhum" -> grupoAudio.check(R.id.radioAudioNenhum)
             else -> grupoAudio.check(R.id.radioAudioInterno)
         }
         if (prefs.getString("tela", "inteira") == "app") {
@@ -124,6 +125,7 @@ class MainActivity : AppCompatActivity() {
             .putString("audio", when (grupoAudio.checkedRadioButtonId) {
                 R.id.radioAudioMic -> "mic"
                 R.id.radioAudioAmbos -> "ambos"
+                R.id.radioAudioNenhum -> "nenhum"
                 else -> "interno"
             })
             .putString("tela", if (grupoTela.checkedRadioButtonId == R.id.radioTelaApp) "app" else "inteira")
@@ -140,6 +142,7 @@ class MainActivity : AppCompatActivity() {
         val fonteAudio = when (grupoAudio.checkedRadioButtonId) {
             R.id.radioAudioMic -> FonteAudio.MICROFONE
             R.id.radioAudioAmbos -> FonteAudio.AMBOS
+            R.id.radioAudioNenhum -> FonteAudio.NENHUM
             else -> FonteAudio.INTERNO
         }
 
@@ -176,6 +179,7 @@ class MainActivity : AppCompatActivity() {
         val fonteAudio = when (grupoAudio.checkedRadioButtonId) {
             R.id.radioAudioMic -> FonteAudio.MICROFONE
             R.id.radioAudioAmbos -> FonteAudio.AMBOS
+            R.id.radioAudioNenhum -> FonteAudio.NENHUM
             else -> FonteAudio.INTERNO
         }
 
