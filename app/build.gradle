@@ -12,8 +12,12 @@ android {
         applicationId "com.upfire.upcapturemobile"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0.0"
+        // o robo de compilacao (GitHub Actions) passa o numero da build aqui
+        // (-PbuildNumero=NN), assim cada APK novo tem um numero diferente
+        // e da pra conferir em "Informacoes do app" se instalou o mais recente
+        def buildNumero = (project.findProperty("buildNumero") ?: "1").toString().toInteger()
+        versionCode buildNumero
+        versionName "1.0.${buildNumero}"
         ndk {
             // só as ABIs pra que a libndi.so foi baixada (ver pasta jniLibs)
             abiFilters "arm64-v8a", "armeabi-v7a", "x86", "x86_64"

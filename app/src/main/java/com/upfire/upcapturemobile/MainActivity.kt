@@ -77,6 +77,12 @@ class MainActivity : AppCompatActivity() {
         botaoIniciar = findViewById(R.id.botaoIniciar)
         textStatus = findViewById(R.id.textStatus)
 
+        val textVersao = findViewById<TextView>(R.id.textVersao)
+        val versaoNome = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) { null }
+        textVersao.text = "UP Fire Produções • v$versaoNome"
+
         val nomePadrao = "UP Capture Mobile - ${Build.MODEL}"
         editNomeFonte.setText(prefs.getString("nomeFonte", nomePadrao))
         when (prefs.getString("audio", "interno")) {
