@@ -2,8 +2,10 @@ package com.upfire.upcapturemobile
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -29,6 +31,18 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: android.content.SharedPreferences
     private var transmitindo = false
+
+    private val receptorStatus = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val ok = intent?.getBooleanExtra(CaptureService.EXTRA_STATUS_OK, false) ?: false
+            val mensagem = intent?.getStringExtra(CaptureService.EXTRA_STATUS_MENSAGEM) ?: ""
+            textStatus.text = mensagem
+            if (!ok) {
+                transmitindo = false
+                botaoIniciar.text = "Iniciar transmissão"
+            }
+        }
+    }
 
     private val pedirProjecao = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -89,6 +103,19 @@ class MainActivity : AppCompatActivity() {
                 iniciarFluxo()
             }
         }
+
+        val filtro = IntentFilter(CaptureService.ACAO_STATUS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receptorStatus, filtro, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(receptorStatus, filtro)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try { unregisterReceiver(receptorStatus) } catch (e: Exception) {}
     }
 
     private fun salvarConfig() {
@@ -163,7 +190,7 @@ class MainActivity : AppCompatActivity() {
 
         transmitindo = true
         botaoIniciar.text = "Parar transmissão"
-        textStatus.text = "No ar como \"$nomeFonte\" (fonte NDI)"
+        textStatus.text = "Iniciando \"$nomeFonte\"…"
     }
 
     private fun pararServico() {

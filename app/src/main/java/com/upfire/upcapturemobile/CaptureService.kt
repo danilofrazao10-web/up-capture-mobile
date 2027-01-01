@@ -37,6 +37,21 @@ class CaptureService : Service() {
         private const val CANAL_NOTIFICACAO = "up_capture_mobile_canal"
         private const val ID_NOTIFICACAO = 1
         private const val AMOSTRAS_POR_PACOTE = 960 // 20ms a 48kHz mono
+
+        // broadcast pra MainActivity saber de verdade se a NDI subiu ou nao
+        // (antes o app so mostrava "No ar" na cara, sem confirmar nada)
+        const val ACAO_STATUS = "com.upfire.upcapturemobile.STATUS"
+        const val EXTRA_STATUS_OK = "ok"
+        const val EXTRA_STATUS_MENSAGEM = "mensagem"
+    }
+
+    private fun avisarStatus(ok: Boolean, mensagem: String) {
+        val intent = Intent(ACAO_STATUS).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_STATUS_OK, ok)
+            putExtra(EXTRA_STATUS_MENSAGEM, mensagem)
+        }
+        sendBroadcast(intent)
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -134,6 +149,7 @@ class CaptureService : Service() {
                 travaMulticast = trava
 
                 if (!NdiBridge.iniciar(nomeFonte)) {
+                    avisarStatus(false, "A biblioteca NDI não conseguiu criar a fonte (NDIlib_initialize/send_create retornou falha)")
                     parar()
                     return@thread
                 }
@@ -145,7 +161,10 @@ class CaptureService : Service() {
 
                 iniciarCapturaTela(projecao)
                 iniciarCapturaAudio(projecao, fonteAudio)
-            } catch (e: Exception) {
+
+                avisarStatus(true, "No ar como \"$nomeFonte\" (fonte NDI)")
+            } catch (erro: Throwable) {
+                avisarStatus(false, "Erro ao iniciar: ${erro.javaClass.simpleName}: ${erro.message}")
                 parar()
             }
         }
