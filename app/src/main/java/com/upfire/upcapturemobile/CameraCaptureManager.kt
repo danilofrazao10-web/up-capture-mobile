@@ -50,8 +50,22 @@ class CameraCaptureManager(
     private var provedor: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var analiseImagem: ImageAnalysis? = null
-    private val bufferNV12: ByteBuffer =
-        ByteBuffer.allocateDirect(1920 * 1080 * 3 / 2).order(ByteOrder.nativeOrder())
+
+    // o tamanho real que a câmera entrega às vezes é um pouco maior que a
+    // resolução pedida (ex: pede 1920x1080 e vem 1920x1088, por alinhamento
+    // interno) - por isso o buffer é (re)alocado do tamanho certo a cada vez
+    // que muda, em vez de um tamanho fixo que podia estourar e derrubar TODO
+    // quadro em silêncio (o app achava que tinha iniciado, mas nenhum quadro
+    // de vídeo saía de verdade, então a fonte aparecia "offline" no receptor).
+    private var bufferNV12: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
+
+    private fun bufferNV12Para(largura: Int, altura: Int): ByteBuffer {
+        val necessario = largura * altura * 3 / 2
+        if (bufferNV12.capacity() < necessario) {
+            bufferNV12 = ByteBuffer.allocateDirect(necessario).order(ByteOrder.nativeOrder())
+        }
+        return bufferNV12
+    }
 
     private var usandoTraseira = true
     private var fpsAtual = 30
@@ -198,14 +212,22 @@ class CameraCaptureManager(
         }
     }
 
+    private var avisouErroQuadro = false
+
     private fun processarQuadro(imagem: ImageProxy) {
         try {
             if (imagem.format == android.graphics.ImageFormat.YUV_420_888 && imagem.planes.size == 3) {
-                empacotarNV12(imagem, bufferNV12)
-                NdiBridge.mandarQuadroNV12(bufferNV12, imagem.width, imagem.height, fpsAtual)
+                val buffer = bufferNV12Para(imagem.width, imagem.height)
+                empacotarNV12(imagem, buffer)
+                NdiBridge.mandarQuadroNV12(buffer, imagem.width, imagem.height, fpsAtual)
             }
         } catch (e: Exception) {
-            // quadro perdido não derruba a transmissão
+            // um quadro perdido de vez em quando não derruba a transmissão,
+            // mas loga pra dar pra ver no "Compartilhar log" se virar rotina
+            if (!avisouErroQuadro) {
+                avisouErroQuadro = true
+                Log.e(TAG, "falha ao empacotar/mandar quadro da câmera", e)
+            }
         } finally {
             imagem.close()
         }
