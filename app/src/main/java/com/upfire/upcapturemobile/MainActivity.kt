@@ -209,6 +209,13 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try { unregisterReceiver(receptorStatus) } catch (e: Exception) {}
+        // no modo câmera, se a Activity for encerrada (girar a tela, o Android
+        // derrubar o app em segundo plano, etc) sem o usuário apertar "Parar",
+        // garante que a fonte NDI e a câmera não fiquem presas pra próxima vez
+        if (gerenciadorCamera != null) {
+            gerenciadorCamera?.parar()
+            gerenciadorCamera = null
+        }
     }
 
     private fun modoSelecionado(): ModoCaptura = when (grupoTela.checkedRadioButtonId) {

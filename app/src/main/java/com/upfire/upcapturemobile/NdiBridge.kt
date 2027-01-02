@@ -52,6 +52,14 @@ object NdiBridge {
     @Synchronized
     fun iniciar(nomeFonte: String): Boolean {
         if (!nativeInicializar()) return false
+        // se sobrou uma fonte de uma transmissão anterior que não foi
+        // encerrada direito (ex: app derrubado pelo Android em segundo
+        // plano sem chamar parar()), destrói ela antes de criar a nova -
+        // senão a criação nova às vezes falha por causa da antiga presa.
+        if (alca != 0L) {
+            nativeDestruirEnvio(alca)
+            alca = 0
+        }
         alca = nativeCriarEnvio(nomeFonte)
         return alca != 0L
     }

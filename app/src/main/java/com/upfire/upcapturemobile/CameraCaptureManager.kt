@@ -4,6 +4,11 @@ import android.hardware.camera2.CaptureRequest
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.util.Log
 import android.util.Range
 import android.util.Size
@@ -56,7 +61,39 @@ class CameraCaptureManager(
     private var gravadorMic: AudioRecord? = null
     private val rodandoAudio = AtomicBoolean(false)
 
+    private var travaMulticast: WifiManager.MulticastLock? = null
+    private var callbackRede: ConnectivityManager.NetworkCallback? = null
+
     fun definirMudo(valor: Boolean) { mudo = valor }
+
+    // mesma trava/travamento de rede que o modo "tela" já usa (CaptureService):
+    // sem isso, o NDIlib_send_create às vezes falha ou a fonte fica "no ar" no
+    // app mas invisível pra rede, se o Wi-Fi ainda não tiver terminado de
+    // associar, ou se o celular tiver dados móveis ligados junto com o Wi-Fi.
+    private fun travarNaRedeWifi() {
+        try {
+            val cm = contexto.getSystemService(ConnectivityManager::class.java) ?: return
+            val pedido = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    cm.bindProcessToNetwork(network)
+                }
+            }
+            callbackRede = callback
+            cm.requestNetwork(pedido, callback)
+        } catch (erro: Exception) {
+            Log.w(TAG, "não deu pra travar na rede Wi-Fi, seguindo sem isso", erro)
+        }
+    }
+
+    private fun soltarRedeWifi() {
+        val cm = contexto.getSystemService(ConnectivityManager::class.java)
+        callbackRede?.let { try { cm?.unregisterNetworkCallback(it) } catch (e: Exception) {} }
+        callbackRede = null
+        try { cm?.bindProcessToNetwork(null) } catch (e: Exception) {}
+    }
 
     /** true = câmera traseira, false = frontal. */
     fun iniciar(
@@ -75,8 +112,31 @@ class CameraCaptureManager(
             aoStatus(false, "A biblioteca NDI não conseguiu inicializar")
             return
         }
-        if (!NdiBridge.iniciar(nomeFonte)) {
-            aoStatus(false, "Não consegui criar a fonte NDI (câmera)")
+
+        travarNaRedeWifi()
+        try {
+            val wifi = contexto.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as WifiManager
+            val trava = wifi.createMulticastLock("up_capture_mobile_camera_mdns")
+            trava.setReferenceCounted(false)
+            trava.acquire()
+            travaMulticast = trava
+        } catch (e: Exception) {
+            Log.w(TAG, "não consegui a trava de multicast, seguindo sem ela", e)
+        }
+
+        // NDIlib_send_create pode falhar numa primeira tentativa logo depois
+        // do Wi-Fi acabar de associar (ou logo após parar uma transmissão
+        // anterior) - tenta de novo uma vez antes de desistir.
+        var criouEnvio = NdiBridge.iniciar(nomeFonte)
+        if (!criouEnvio) {
+            try { Thread.sleep(400) } catch (e: InterruptedException) {}
+            criouEnvio = NdiBridge.iniciar(nomeFonte)
+        }
+        if (!criouEnvio) {
+            aoStatus(false, "Não consegui criar a fonte NDI (câmera) - tente iniciar de novo")
+            soltarRedeWifi()
+            try { travaMulticast?.release() } catch (e: Exception) {}
+            travaMulticast = null
             return
         }
 
@@ -258,5 +318,8 @@ class CameraCaptureManager(
         analiseImagem = null
         camera = null
         NdiBridge.parar()
+        try { travaMulticast?.release() } catch (e: Exception) {}
+        travaMulticast = null
+        soltarRedeWifi()
     }
 }
