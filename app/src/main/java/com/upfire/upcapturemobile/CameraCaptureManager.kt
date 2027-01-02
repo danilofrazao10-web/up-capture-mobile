@@ -214,12 +214,47 @@ class CameraCaptureManager(
 
     private var avisouErroQuadro = false
 
+    // buffer intermediário: NV12 na orientação crua do sensor, antes de girar
+    private var bufferCru: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
+    private fun bufferCruPara(largura: Int, altura: Int): ByteBuffer {
+        val necessario = largura * altura * 3 / 2
+        if (bufferCru.capacity() < necessario) {
+            bufferCru = ByteBuffer.allocateDirect(necessario).order(ByteOrder.nativeOrder())
+        }
+        return bufferCru
+    }
+
     private fun processarQuadro(imagem: ImageProxy) {
         try {
             if (imagem.format == android.graphics.ImageFormat.YUV_420_888 && imagem.planes.size == 3) {
-                val buffer = bufferNV12Para(imagem.width, imagem.height)
-                empacotarNV12(imagem, buffer)
-                NdiBridge.mandarQuadroNV12(buffer, imagem.width, imagem.height, fpsAtual)
+                val largura = imagem.width
+                val altura = imagem.height
+                val cru = bufferCruPara(largura, altura)
+                empacotarNV12(imagem, cru)
+
+                // o preview na tela já sai corrigido sozinho (CameraX faz isso
+                // pro Preview/PreviewView), mas o quadro "cru" da ImageAnalysis
+                // continua na orientação do sensor - sem girar aqui, o vídeo
+                // chega deitado/de cabeça pra baixo em quem recebe por NDI.
+                val graus = imagem.imageInfo.rotationDegrees
+                val larguraFinal: Int
+                val alturaFinal: Int
+                if (graus == 90 || graus == 270) {
+                    larguraFinal = altura; alturaFinal = largura
+                } else {
+                    larguraFinal = largura; alturaFinal = altura
+                }
+                val destino = bufferNV12Para(larguraFinal, alturaFinal)
+                if (graus == 0) {
+                    destino.clear()
+                    cru.rewind()
+                    destino.put(cru)
+                    destino.flip()
+                } else {
+                    aplicarRotacaoNV12(cru, largura, altura, graus, destino)
+                }
+
+                NdiBridge.mandarQuadroNV12(destino, larguraFinal, alturaFinal, fpsAtual)
             }
         } catch (e: Exception) {
             // um quadro perdido de vez em quando não derruba a transmissão,
@@ -270,6 +305,52 @@ class CameraCaptureManager(
             }
         }
         destino.flip()
+    }
+
+    /**
+     * Gira um quadro NV12 já empacotado (origem, w x h) por 90/180/270 graus
+     * no sentido horário, escrevendo o resultado em destino (sem .flip() no
+     * final - quem chama manda o tamanho certo direto pro NdiBridge).
+     */
+    private fun aplicarRotacaoNV12(origem: ByteBuffer, largura: Int, altura: Int, graus: Int, destino: ByteBuffer) {
+        val larguraFinal = if (graus == 90 || graus == 270) altura else largura
+
+        // luma (Y): um byte por pixel
+        for (i in 0 until altura) {
+            val baseOrigem = i * largura
+            for (j in 0 until largura) {
+                val valor = origem.get(baseOrigem + j)
+                val (di, dj) = when (graus) {
+                    90 -> j to (altura - 1 - i)
+                    180 -> (altura - 1 - i) to (largura - 1 - j)
+                    else -> (largura - 1 - j) to i // 270
+                }
+                destino.put(di * larguraFinal + dj, valor)
+            }
+        }
+
+        // chroma (UV intercalado, metade da resolução em cada eixo)
+        val largC = largura / 2
+        val altC = altura / 2
+        val largCFinal = larguraFinal / 2
+        val offsetYOrigem = largura * altura
+        val offsetYFinal = larguraFinal * (if (graus == 90 || graus == 270) largura else altura)
+        for (i in 0 until altC) {
+            val baseLinhaOrigem = offsetYOrigem + i * largC * 2
+            for (j in 0 until largC) {
+                val baseOrigem = baseLinhaOrigem + j * 2
+                val u = origem.get(baseOrigem)
+                val v = origem.get(baseOrigem + 1)
+                val (di, dj) = when (graus) {
+                    90 -> j to (altC - 1 - i)
+                    180 -> (altC - 1 - i) to (largC - 1 - j)
+                    else -> (largC - 1 - j) to i // 270
+                }
+                val baseDestino = offsetYFinal + (di * largCFinal + dj) * 2
+                destino.put(baseDestino, u)
+                destino.put(baseDestino + 1, v)
+            }
+        }
     }
 
     // ---------- controles ----------
