@@ -13,6 +13,7 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.ImageReader
 import android.media.MediaRecorder
+import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.ConnectivityManager
@@ -65,6 +66,12 @@ class CaptureService : Service() {
     private var virtualDisplay: android.hardware.display.VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private val rodando = AtomicBoolean(false)
+
+    // largura/altura atuais da VirtualDisplay - guardadas pra saber quando o
+    // celular girou (deitou/levantou) e precisa recriar tudo no tamanho novo
+    private var larguraAtual = 0
+    private var alturaAtual = 0
+    private var ouvinteDisplay: DisplayManager.DisplayListener? = null
 
     private var gravadorMic: AudioRecord? = null
     private var gravadorInterno: AudioRecord? = null
@@ -239,28 +246,19 @@ class CaptureService : Service() {
         }
     }
 
-    private fun iniciarCapturaTela(projecao: MediaProjection) {
+    @Suppress("DEPRECATION")
+    private fun metricsAtuais(): DisplayMetrics {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
         wm.defaultDisplay.getRealMetrics(metrics)
-        val largura = metrics.widthPixels
-        val altura = metrics.heightPixels
-        val densidade = metrics.densityDpi
+        return metrics
+    }
 
+    private fun criarLeitorEListener(): ImageReader {
         // 2 buffers é suficiente: a NDI copia o quadro internamente antes
         // de devolver o controle (clock_video = false, então send_video_v2
         // não bloqueia esperando um receptor consumir)
-        val leitor = ImageReader.newInstance(largura, altura, PixelFormat.RGBA_8888, 2)
-        imageReader = leitor
-
-        virtualDisplay = projecao.createVirtualDisplay(
-            "UPCaptureMobile",
-            largura, altura, densidade,
-            android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            leitor.surface, null, null
-        )
-
+        val leitor = ImageReader.newInstance(larguraAtual, alturaAtual, PixelFormat.RGBA_8888, 2)
         leitor.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
@@ -274,6 +272,60 @@ class CaptureService : Service() {
                 image.close()
             }
         }, Handler(Looper.getMainLooper()))
+        return leitor
+    }
+
+    private fun iniciarCapturaTela(projecao: MediaProjection) {
+        val metrics = metricsAtuais()
+        larguraAtual = metrics.widthPixels
+        alturaAtual = metrics.heightPixels
+        val densidade = metrics.densityDpi
+
+        val leitor = criarLeitorEListener()
+        imageReader = leitor
+
+        virtualDisplay = projecao.createVirtualDisplay(
+            "UPCaptureMobile",
+            larguraAtual, alturaAtual, densidade,
+            android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            leitor.surface, null, null
+        )
+
+        // Sem isso, quando o usuário deita/levanta o celular a VirtualDisplay
+        // continuava presa no tamanho de quando a captura começou - o Android
+        // só encaixava a tela nova (já na orientação virada) dentro daquele
+        // retângulo antigo, então no receptor NDI aparecia pequena e "sobrando"
+        // fundo preto em volta. Esse escutador detecta a virada e recria o
+        // ImageReader+VirtualDisplay já no tamanho novo.
+        val dm = getSystemService(DisplayManager::class.java)
+        val ouvinte = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != android.view.Display.DEFAULT_DISPLAY) return
+                val novasMetrics = metricsAtuais()
+                val novaLargura = novasMetrics.widthPixels
+                val novaAltura = novasMetrics.heightPixels
+                if (novaLargura == larguraAtual && novaAltura == alturaAtual) return
+                Logger.log(
+                    this@CaptureService, "CaptureService",
+                    "tela girou: ${larguraAtual}x${alturaAtual} -> ${novaLargura}x${novaAltura}, recriando captura"
+                )
+                larguraAtual = novaLargura
+                alturaAtual = novaAltura
+                try { imageReader?.close() } catch (e: Exception) {}
+                val novoLeitor = criarLeitorEListener()
+                imageReader = novoLeitor
+                try {
+                    virtualDisplay?.resize(novaLargura, novaAltura, novasMetrics.densityDpi)
+                    virtualDisplay?.setSurface(novoLeitor.surface)
+                } catch (e: Exception) {
+                    Logger.logErro(this@CaptureService, "CaptureService", "falha ao redimensionar a VirtualDisplay", e)
+                }
+            }
+        }
+        ouvinteDisplay = ouvinte
+        dm?.registerDisplayListener(ouvinte, Handler(Looper.getMainLooper()))
     }
 
     @Suppress("DEPRECATION")
@@ -343,6 +395,10 @@ class CaptureService : Service() {
 
     private fun parar() {
         rodando.set(false)
+        ouvinteDisplay?.let {
+            try { getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(it) } catch (e: Exception) {}
+        }
+        ouvinteDisplay = null
         try { gravadorInterno?.stop() } catch (e: Exception) {}
         try { gravadorInterno?.release() } catch (e: Exception) {}
         try { gravadorMic?.stop() } catch (e: Exception) {}
